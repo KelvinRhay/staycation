@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -166,6 +167,11 @@ h2 {
 .routes button.on b { color: #10303a; }
 .routes button:hover b { color: inherit; }
 .routes:empty { display: none; }
+.route-note {
+  color: var(--muted);
+  font-size: .82rem;
+  margin: 8px 0 10px;
+}
 .next {
   display: flex;
   gap: 14px;
@@ -306,6 +312,10 @@ ol.steps li b { color: var(--sand); font-weight: 600; }
       </div>
     </div>
 
+    <p class="route-note">
+      Toll avoidance is requested for these routes. Mapbox treats toll avoidance
+      as best-effort, so check road signs while driving.
+    </p>
     <div class="routes" id="routes" aria-label="Available route options"></div>
 
     <div class="next" id="next">
@@ -357,8 +367,9 @@ const HOME = [15.085230541025552, 120.66618386490866];
 // Mandayo Staycation destination.
 const DEST = [14.86271244605014, 120.85092507809111];
 
-// Public OSRM demo routing server. It may return only one route for some trips.
-const ROUTE_API = "https://router.project-osrm.org/route/v1/driving";
+// Mapbox Directions API
+const MAPBOX_ACCESS_TOKEN = "pk.eyJ1Ijoia2VsdmlucmhheSIsImEiOiJjbXhxYnA2cDUwbHFiMnlwdXFzb2tvMWs2In0.T3QNKFzRRyeCrI2-0pXiKg";
+const ROUTE_API = "https://api.mapbox.com/directions/v5/mapbox/driving";
 /* ================================================================= */
 
 const $ = id => document.getElementById(id);
@@ -570,6 +581,10 @@ const ARROWS = {
 
 function instructionText(step) {
   const maneuver = step.maneuver || {};
+
+  // Mapbox supplies a ready-to-display instruction for each maneuver.
+  if (maneuver.instruction) return maneuver.instruction;
+
   const modifier = maneuver.modifier || "";
   const roadName = step.name ? " onto " + step.name : "";
 
@@ -715,19 +730,34 @@ async function fetchRoute(force = false) {
     const coordinates =
       `${from[1]},${from[0]};${DEST[1]},${DEST[0]}`;
 
-    const url =
-      `${ROUTE_API}/${coordinates}` +
-      `?overview=full&geometries=geojson&steps=true&alternatives=true`;
+    // Request alternative routes and ask Mapbox to exclude toll roads.
+    const params = new URLSearchParams({
+      alternatives: "true",
+      exclude: "toll",
+      geometries: "geojson",
+      overview: "full",
+      steps: "true",
+      access_token: MAPBOX_ACCESS_TOKEN
+    });
+
+    const url = `${ROUTE_API}/${coordinates}?${params.toString()}`;
 
     const response = await fetch(url);
 
     if (!response.ok) {
-      throw new Error(`Routing service returned HTTP ${response.status}`);
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(
+        errorData.message || `Mapbox returned HTTP ${response.status}`
+      );
     }
 
     const data = await response.json();
 
-    if (data.code !== "Ok" || !Array.isArray(data.routes) || !data.routes.length) {
+    if (
+      data.code !== "Ok" ||
+      !Array.isArray(data.routes) ||
+      !data.routes.length
+    ) {
       throw new Error(data.message || "No route was returned.");
     }
 
@@ -751,13 +781,13 @@ async function fetchRoute(force = false) {
 
     if (routes.length === 1) {
       setStatus(live
-        ? "Live location on. One route is currently available."
-        : "Using Bulaon as start. One route is currently available."
+        ? "Live location on. One route found with toll avoidance requested."
+        : "Using Bulaon as start. One route found with toll avoidance requested."
       );
     } else {
       setStatus(live
-        ? `Live location on. ${routes.length} routes available.`
-        : `${routes.length} routes available from Bulaon.`
+        ? `Live location on. ${routes.length} routes found with toll avoidance requested.`
+        : `${routes.length} routes found from Bulaon with toll avoidance requested.`
       );
     }
   } catch (error) {
@@ -768,7 +798,7 @@ async function fetchRoute(force = false) {
       $("eta").textContent = "n/a";
       $("nextTxt").textContent = "Directions unavailable. Retrying…";
       $("nextDist").textContent = "";
-      setStatus("Could not load driving directions. Check your internet connection.");
+      setStatus("Could not load Mapbox directions. Check your token and internet connection.");
 
       if (!fitted) {
         map.fitBounds(L.latLngBounds([from, DEST]), { padding: [40, 40] });
