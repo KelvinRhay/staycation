@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mandayo Staycation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#0e2830;--panel:#153540;--sand:#f3e3c3;--muted:#9fb8bd;--coral:#ff7a59;--aqua:#5ad1c8;--line:#24505c}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--sand);font-family:"Bricolage Grotesque",system-ui,sans-serif;line-height:1.5;padding:0 16px 48px}
+main{max-width:860px;margin:0 auto}
+header{padding:44px 0 8px}
+h1{font-size:clamp(2.2rem,7vw,4.2rem);line-height:1.02;margin:0 0 12px;font-weight:800;letter-spacing:-.02em}
+h2{font-size:clamp(1.05rem,2.6vw,1.3rem);font-weight:400;color:var(--muted);margin:0;max-width:56ch}
+.until{margin:26px 0 8px;color:var(--muted);font-size:.95rem}
+.clock{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 20px}
+.unit{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 8px;text-align:center}
+.unit b{display:block;font-size:clamp(2rem,9vw,3.6rem);line-height:1;font-weight:800;font-variant-numeric:tabular-nums}
+.unit span{font-size:.85rem;color:var(--muted)}
+.unit:last-child b{color:var(--coral)}
+.plan{list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:0;margin:0 0 30px}
+.plan li{border-top:3px solid var(--line);padding:8px 2px 0;color:var(--muted);font-size:.9rem}
+.plan li b{display:block;color:var(--sand);font-size:1.05rem}
+.plan li.done{border-color:var(--aqua)}
+.plan li.now{border-color:var(--coral)}
+.plan li.now b{color:var(--coral)}
+.trip{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 18px 14px;margin-bottom:12px}
+.trip-top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:.9rem;color:var(--muted)}
+.trip-top b{color:var(--sand);font-size:1.5rem;font-weight:800}
+.track{position:relative;height:12px;border-radius:99px;background:#0b1f26;margin:18px 4px 8px}
+.fill{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--aqua),var(--coral));transition:width .8s}
+.car{position:absolute;top:50%;left:0;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:var(--sand);border:4px solid var(--coral);transition:left .8s}
+.ends{display:flex;justify-content:space-between;font-size:.85rem;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0 0}
+.stat{border-left:3px solid var(--aqua);padding:2px 10px}
+.stat:nth-child(2){border-color:var(--coral)}
+.stat b{display:block;font-size:1.3rem;font-weight:600}
+.stat span{font-size:.82rem;color:var(--muted)}
+.next{display:flex;gap:14px;align-items:center;background:var(--sand);color:#10303a;border-radius:14px;padding:14px 18px;margin-bottom:10px}
+.next .arrow{font-size:2rem;line-height:1;min-width:2.2rem;text-align:center}
+.next b{display:block;font-size:1.15rem;line-height:1.25}
+.next span{font-size:.9rem;opacity:.8}
+#map{height:min(64vh,540px);border-radius:16px;border:1px solid var(--line);background:#1b4552}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:12px;font-size:.9rem;color:var(--muted)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+button,a.btn{font:inherit;font-size:.9rem;background:transparent;color:var(--sand);border:1px solid var(--sand);border-radius:999px;padding:7px 14px;cursor:pointer;text-decoration:none}
+button:hover,a.btn:hover,button.on{background:var(--sand);color:var(--bg)}
+button:focus-visible,a.btn:focus-visible,summary:focus-visible{outline:3px solid var(--aqua);outline-offset:2px}
+details{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 16px}
+summary{cursor:pointer;font-weight:600}
+ol.steps{margin:10px 0 4px;padding-left:20px;font-size:.92rem;color:var(--muted);max-height:260px;overflow:auto}
+ol.steps li{padding:3px 0}
+ol.steps li b{color:var(--sand);font-weight:600}
+.legend i{display:inline-block;width:22px;height:0;border-top:4px solid var(--aqua);vertical-align:middle;margin:0 6px 0 10px}
+.legend i.d{border-top:3px dashed var(--coral)}
+.pin{width:16px;height:16px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 4px rgba(90,209,200,.35)}
+.pin.dest{background:var(--coral);box-shadow:0 0 0 4px rgba(255,122,89,.35)}
+.pin.me{background:var(--aqua)}
+.hide{display:none}
+@media(max-width:560px){.stats{grid-template-columns:1fr}.clock{gap:6px}.plan{gap:6px}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="head">Loading…</h1>
+    <h2 id="sub"></h2>
+    <p class="until" id="until"></p>
+    <div class="clock">
+      <div class="unit"><b id="d">0</b><span>days</span></div>
+      <div class="unit"><b id="h">00</b><span>hours</span></div>
+      <div class="unit"><b id="m">00</b><span>minutes</span></div>
+      <div class="unit"><b id="s">00</b><span>seconds</span></div>
+    </div>
+    <ul class="plan" id="plan">
+      <li data-k="leave"><b>Leave</b>Sun, Dec 20 · 5:00 PM</li>
+      <li data-k="checkin"><b>Check-in</b>Sun, Dec 20 · 7:00 PM</li>
+      <li data-k="checkout"><b>Check-out</b>Mon, Dec 21 · 7:00 AM</li>
+    </ul>
+  </header>
+
+  <section>
+    <div class="trip">
+      <div class="trip-top"><span>Bulaon → Mandayo Staycation</span><span><b id="pct">0%</b> of the way</span></div>
+      <div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="track">
+        <div class="fill" id="fill"></div><div class="car" id="car"></div>
+      </div>
+      <div class="ends"><span>Bulaon</span><span id="left">–</span><span>Mandayo</span></div>
+      <div class="stats">
+        <div class="stat"><b id="straight">–</b><span>straight-line to go</span></div>
+        <div class="stat"><b id="road">–</b><span>by road</span></div>
+        <div class="stat"><b id="eta">–</b><span>drive time left</span></div>
+      </div>
+    </div>
+
+    <div class="next" id="next"><div class="arrow" id="arrow">↑</div><div><b id="nextTxt">Getting directions…</b><span id="nextDist"></span></div></div>
+    <div id="map" role="application" aria-label="Live route map to Mandayo Staycation"></div>
+    <div class="bar">
+      <span id="status">Waiting for location…</span>
+      <span class="legend"><i></i>Road<i class="d"></i>Straight line</span>
+    </div>
+    <div class="bar">
+      <div class="btns">
+        <button id="follow" type="button" class="on">Follow me: on</button>
+        <button id="toggle" type="button">Use Bulaon as start</button>
+      </div>
+      <a class="btn" id="gmaps" target="_blank" rel="noopener">Open in Google Maps</a>
+    </div>
+    <details><summary>All turn-by-turn directions</summary><ol class="steps" id="steps"></ol></details>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* ====== EDIT THESE ====== */
+const LEAVE    = new Date("2026-12-20T17:00:00+08:00");
+const CHECKIN  = new Date("2026-12-20T19:00:00+08:00");
+const CHECKOUT = new Date("2026-12-21T07:00:00+08:00");
+const HOME = [15.085230541025552, 120.66618386490866]; // Bulaon
+const DEST = [14.86271244605014, 120.85092507809111];  // Mandayo Staycation
+/* ======================== */
+
+const $ = id => document.getElementById(id);
+const DAY = 864e5, HR = 36e5;
+/* Testing: add ?now=2026-12-20T17:30 to the URL to pretend it's that time (PH time) */
+const fake = new URLSearchParams(location.search).get("now");
+const offset = fake ? new Date(fake + (fake.length <= 16 ? ":00+08:00" : "")) - Date.now() : 0;
+const now = () => Date.now() + offset;
+
+/* ---------- Phases, countdown, changing headers ---------- */
+let distLeft = null; // live straight-line meters, set by map code
+function phase(t){ return t < LEAVE ? "before" : t < CHECKIN ? "road" : t < CHECKOUT ? "stay" : "after"; }
+
+function copy(p, ms){
+  const d = ms / DAY, h = ms / HR;
+  if (p === "before"){
+    if (h < 1)  return ["Last few minutes!","Car keys, bags, chargers. Time to load up."];
+    if (h < 3)  return ["Pack na, ilang oras na lang!","Leave time is 5:00 PM. Do a final bag check."];
+    if (h < 24) return ["Today na talaga!","Swimwear, snacks, speaker, power bank. Leave at 5 PM."];
+    if (d < 2)  return ["Bukas na!","One more sleep. Start packing tonight."];
+    if (d < 4)  return ["Ilang tulog na lang","Make the packing list and split who brings what."];
+    if (d < 8)  return ["Next week na!","Confirm the ride, food, and who is carrying what."];
+    if (d < 15) return ["Two weeks to go","Lock in the group, budget, and activities."];
+    return ["The countdown begins","Mandayo Staycation is coming. Save the date."];
+  }
+  if (p === "road"){
+    if (distLeft !== null && distLeft < 300) return ["We've arrived!","Wait for check-in at 7:00 PM."];
+    if (h < 0.5) return ["Malapit na!","Almost at Mandayo. Check-in is just around the corner."];
+    return ["On the road!","Next stop: Mandayo Staycation. Follow the directions below."];
+  }
+  if (p === "stay"){
+    if (h < 1)  return ["Check-out na soon","Pack up and do a last sweep for your stuff."];
+    if (h < 4)  return ["Last hours here","Squeeze in one more swim and photo."];
+    return ["Enjoy the staycation!","Phones down, flip-flops on."];
+  }
+  return ["Hope you had a great stay","Thanks for the memories. Time to plan the next one."];
+}
+
+function tick(){
+  const t = now(), p = phase(t);
+  const target = p === "before" ? LEAVE : p === "road" ? CHECKIN : p === "stay" ? CHECKOUT : null;
+  const ms = target ? target - t : 0;
+  const [hd, sb] = copy(p, ms);
+  if ($("head").textContent !== hd){ $("head").textContent = hd; $("sub").textContent = sb; document.title = hd + " · Mandayo Staycation"; }
+  $("until").textContent = target ? ({before:"Until we leave (5:00 PM)",road:"Until check-in (7:00 PM)",stay:"Until check-out (7:00 AM)"})[p] : "Trip complete";
+  const s = Math.floor(ms / 1000);
+  $("d").textContent = Math.floor(s / 86400);
+  $("h").textContent = String(Math.floor(s % 86400 / 3600)).padStart(2,"0");
+  $("m").textContent = String(Math.floor(s % 3600 / 60)).padStart(2,"0");
+  $("s").textContent = String(s % 60).padStart(2,"0");
+  const order = ["leave","checkin","checkout"];
+  const cur = p === "before" ? -1 : p === "road" ? 0 : p === "stay" ? 1 : 3;
+  document.querySelectorAll("#plan li").forEach(li => {
+    const i = order.indexOf(li.dataset.k);
+    li.className = i <= cur ? "done" : i === cur + 1 ? "now" : "";
+  });
+}
+tick(); setInterval(tick, 1000);
+
+/* ---------- Map ---------- */
+const map = L.map("map").setView(HOME, 11);
+L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+  subdomains:"abcd", maxZoom:19,
+  attribution:"&copy; OpenStreetMap contributors &copy; CARTO"
+}).addTo(map);
+const icon = c => L.divIcon({className:"", html:`<div class="pin ${c}"></div>`, iconSize:[16,16], iconAnchor:[8,8]});
+L.marker(DEST, {icon:icon("dest")}).addTo(map).bindTooltip("Mandayo Staycation", {permanent:true, direction:"top", offset:[0,-10]});
+const fromMarker = L.marker(HOME, {icon:icon("me")}).addTo(map);
+const routeLine = L.polyline([], {color:"#5ad1c8", weight:6, opacity:.95}).addTo(map);
+const straightLine = L.polyline([HOME, DEST], {color:"#ff7a59", weight:3, dashArray:"4 9"}).addTo(map);
+const TOTAL = map.distance(HOME, DEST);
+
+let from = HOME, watchId = null, follow = true, fitted = false;
+let lastAt = 0, lastFrom = null, busy = false;
+
+const km = m => (m / 1000).toFixed(m < 10000 ? 2 : 1) + " km";
+const dist = m => m < 1000 ? Math.round(m / 10) * 10 + " m" : km(m);
+const fmtTime = s => { const h = Math.floor(s / 3600), m = Math.max(1, Math.round(s % 3600 / 60)); return h ? `${h} h ${m} min` : `${m} min`; };
+
+function progress(){
+  distLeft = map.distance(from, DEST);
+  const pct = Math.max(0, Math.min(100, Math.round((1 - distLeft / TOTAL) * 100)));
+  $("straight").textContent = km(distLeft);
+  $("pct").textContent = pct + "%";
+  $("fill").style.width = pct + "%";
+  $("car").style.left = pct + "%";
+  $("track").setAttribute("aria-valuenow", pct);
+  $("left").textContent = distLeft < 300 ? "Arrived" : km(distLeft) + " to go";
+  straightLine.setLatLngs([from, DEST]);
+  fromMarker.setLatLng(from);
+  $("gmaps").href = `https://www.google.com/maps/dir/?api=1&origin=${from[0]},${from[1]}&destination=${DEST[0]},${DEST[1]}&travelmode=driving`;
+  if (follow && watchId !== null) map.panTo(from, {animate:true});
+}
+
+const ARROWS = {"turn left":"↰","turn right":"↱","sharp left":"↰","sharp right":"↱","slight left":"↖","slight right":"↗","straight":"↑","uturn":"↶"};
+function words(s){
+  const m = s.maneuver, n = s.name ? " onto " + s.name : "", mod = m.modifier || "";
+  if (m.type === "arrive") return "Arrive at your destination";
+  if (m.type === "depart") return "Head " + (mod || "out") + (s.name ? " on " + s.name : "");
+  if (m.type === "roundabout" || m.type === "rotary") return "Enter the roundabout, exit " + (m.exit || "") + n;
+  if (m.type === "continue" || mod === "straight") return "Continue straight" + (s.name ? " on " + s.name : "");
+  if (m.type === "fork") return "Keep " + mod + (s.name ? " toward " + s.name : "");
+  if (m.type === "end of road") return "At the end of the road, turn " + mod + n;
+  if (mod === "uturn") return "Make a U-turn" + n;
+  return "Turn " + mod + n;
+}
+const arrowFor = s => s.maneuver.type === "arrive" ? "⚑" : s.maneuver.type.includes("round") ? "⟳" : (ARROWS[s.maneuver.modifier] || ARROWS["turn " + s.maneuver.modifier] || "↑");
+
+async function fetchRoute(force){
+  const t = Date.now();
+  const moved = lastFrom ? map.distance(from, lastFrom) : Infinity;
+  if (busy || (!force && (t - lastAt < 12000 || moved < 40))) return;
+  busy = true; lastAt = t; lastFrom = from.slice();
+  try {
+    const url = `https://router.project-osrm.org/route/v1/driving/${from[1]},${from[0]};${DEST[1]},${DEST[0]}?overview=full&geometries=geojson&steps=true`;
+    const j = await (await fetch(url)).json();
+    if (j.code !== "Ok") throw 0;
+    const r = j.routes[0], steps = r.legs[0].steps;
+    routeLine.setLatLngs(r.geometry.coordinates.map(c => [c[1], c[0]]));
+    $("road").textContent = km(r.distance);
+    $("eta").textContent = fmtTime(r.duration);
+    const nx = steps[1] || steps[0];
+    $("arrow").textContent = arrowFor(nx);
+    $("nextTxt").textContent = words(nx);
+    $("nextDist").textContent = steps.length > 1 ? "in " + dist(steps[0].distance) : "";
+    $("steps").innerHTML = steps.slice(1).map((s, i) => `<li><b>${words(s)}</b> (${dist(steps[i].distance)})</li>`).join("");
+    if (!fitted){ map.fitBounds(routeLine.getBounds(), {padding:[30,30]}); fitted = true; }
+  } catch(e){
+    $("road").textContent = "n/a"; $("eta").textContent = "n/a";
+    $("nextTxt").textContent = "Directions unavailable. Retrying…"; $("nextDist").textContent = "";
+    if (!fitted){ map.fitBounds(L.latLngBounds([from, DEST]), {padding:[40,40]}); fitted = true; }
+  }
+  busy = false;
+}
+
+function setFrom(pt){ from = pt; progress(); fetchRoute(false); }
+
+function startLive(){
+  if (!navigator.geolocation){ $("status").textContent = "Location not supported. Using Bulaon as start."; return stopLive(true); }
+  $("status").textContent = "Finding your live location…";
+  $("toggle").textContent = "Use Bulaon as start";
+  watchId = navigator.geolocation.watchPosition(
+    p => { $("status").textContent = "Live location on (±" + Math.round(p.coords.accuracy) + " m)"; setFrom([p.coords.latitude, p.coords.longitude]); },
+    () => { $("status").textContent = "Location blocked. Using Bulaon as start."; stopLive(true); },
+    {enableHighAccuracy:true, maximumAge:3000, timeout:20000}
+  );
+}
+function stopLive(silent){
+  if (watchId !== null){ navigator.geolocation.clearWatch(watchId); watchId = null; }
+  if (!silent) $("status").textContent = "Start point: Bulaon";
+  $("toggle").textContent = "Use my live location";
+  fitted = false; from = HOME; progress(); fetchRoute(true);
+}
+$("toggle").onclick = () => watchId !== null || $("toggle").textContent.includes("Bulaon") && watchId !== null ? stopLive() : startLive();
+$("follow").onclick = () => { follow = !follow; $("follow").textContent = "Follow me: " + (follow ? "on" : "off"); $("follow").classList.toggle("on", follow); };
+map.on("dragstart", () => { if (follow){ follow = false; $("follow").textContent = "Follow me: off"; $("follow").classList.remove("on"); } });
+
+progress(); fetchRoute(true); startLive();
+setInterval(() => fetchRoute(false), 12000);
+</script>
+</body>
+</html>
