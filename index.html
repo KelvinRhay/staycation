@@ -61,6 +61,12 @@ ol.steps li b{color:var(--sand);font-weight:600}
 .pin{width:16px;height:16px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 4px rgba(90,209,200,.35)}
 .pin.dest{background:var(--coral);box-shadow:0 0 0 4px rgba(255,122,89,.35)}
 .pin.me{background:var(--aqua)}
+.routes{display:flex;gap:8px;overflow-x:auto;margin-bottom:10px;padding-bottom:2px}
+.routes button{flex:0 0 auto;text-align:left;border-radius:12px;font-size:.85rem;line-height:1.35;color:var(--muted)}
+.routes button b{display:block;color:var(--sand);font-size:.95rem}
+.routes button.on{background:var(--sand);color:#10303a}
+.routes button.on b{color:#10303a}
+.routes button:hover b{color:inherit}
 .hide{display:none}
 @media(max-width:560px){.stats{grid-template-columns:1fr}.clock{gap:6px}.plan{gap:6px}}
 </style>
@@ -98,6 +104,7 @@ ol.steps li b{color:var(--sand);font-weight:600}
       </div>
     </div>
 
+    <div class="routes" id="routes" aria-label="Route options"></div>
     <div class="next" id="next"><div class="arrow" id="arrow">↑</div><div><b id="nextTxt">Getting directions…</b><span id="nextDist"></span></div></div>
     <div id="map" role="application" aria-label="Live route map to Mandayo Staycation"></div>
     <div class="bar">
@@ -190,21 +197,25 @@ L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
 }).addTo(map);
 const icon = c => L.divIcon({className:"", html:`<div class="pin ${c}"></div>`, iconSize:[16,16], iconAnchor:[8,8]});
 L.marker(DEST, {icon:icon("dest")}).addTo(map).bindTooltip("Mandayo Staycation", {permanent:true, direction:"top", offset:[0,-10]});
-const fromMarker = L.marker(HOME, {icon:icon("me")}).addTo(map);
-const routeLine = L.polyline([], {color:"#5ad1c8", weight:6, opacity:.95}).addTo(map);
+const accCircle = L.circle(HOME, {radius:0, color:"#2a9d95", weight:1, fillOpacity:.12}).addTo(map);
+const fromMarker = L.marker(HOME, {icon:icon("me"), zIndexOffset:1000}).addTo(map)
+  .bindTooltip("Bulaon (preview)", {permanent:true, direction:"bottom", offset:[0,10]});
 const straightLine = L.polyline([HOME, DEST], {color:"#ff7a59", weight:3, dashArray:"4 9"}).addTo(map);
-const TOTAL = map.distance(HOME, DEST);
+const BASE = map.distance(HOME, DEST);
 
-let from = HOME, watchId = null, follow = true, fitted = false;
-let lastAt = 0, lastFrom = null, busy = false;
+let from = HOME, live = false, watchId = null, follow = true, fitted = false;
+let maxSeen = BASE, lastAt = 0, lastFrom = null, busy = false;
+let routes = [], sel = 0, selSummary = null, layers = [];
 
 const km = m => (m / 1000).toFixed(m < 10000 ? 2 : 1) + " km";
 const dist = m => m < 1000 ? Math.round(m / 10) * 10 + " m" : km(m);
 const fmtTime = s => { const h = Math.floor(s / 3600), m = Math.max(1, Math.round(s % 3600 / 60)); return h ? `${h} h ${m} min` : `${m} min`; };
+const setStatus = t => $("status").textContent = t;
 
 function progress(){
   distLeft = map.distance(from, DEST);
-  const pct = Math.max(0, Math.min(100, Math.round((1 - distLeft / TOTAL) * 100)));
+  maxSeen = Math.max(maxSeen, distLeft);
+  const pct = Math.max(0, Math.min(100, Math.round((1 - distLeft / maxSeen) * 100)));
   $("straight").textContent = km(distLeft);
   $("pct").textContent = pct + "%";
   $("fill").style.width = pct + "%";
@@ -214,10 +225,10 @@ function progress(){
   straightLine.setLatLngs([from, DEST]);
   fromMarker.setLatLng(from);
   $("gmaps").href = `https://www.google.com/maps/dir/?api=1&origin=${from[0]},${from[1]}&destination=${DEST[0]},${DEST[1]}&travelmode=driving`;
-  if (follow && watchId !== null) map.panTo(from, {animate:true});
+  if (follow && live) map.panTo(from, {animate:true});
 }
 
-const ARROWS = {"turn left":"↰","turn right":"↱","sharp left":"↰","sharp right":"↱","slight left":"↖","slight right":"↗","straight":"↑","uturn":"↶"};
+const ARROWS = {"left":"↰","right":"↱","sharp left":"↰","sharp right":"↱","slight left":"↖","slight right":"↗","straight":"↑","uturn":"↶"};
 function words(s){
   const m = s.maneuver, n = s.name ? " onto " + s.name : "", mod = m.modifier || "";
   if (m.type === "arrive") return "Arrive at your destination";
@@ -229,7 +240,39 @@ function words(s){
   if (mod === "uturn") return "Make a U-turn" + n;
   return "Turn " + mod + n;
 }
-const arrowFor = s => s.maneuver.type === "arrive" ? "⚑" : s.maneuver.type.includes("round") ? "⟳" : (ARROWS[s.maneuver.modifier] || ARROWS["turn " + s.maneuver.modifier] || "↑");
+const arrowFor = s => s.maneuver.type === "arrive" ? "⚑" : s.maneuver.type.includes("round") ? "⟳" : (ARROWS[s.maneuver.modifier] || "↑");
+
+/* ----- routes: draw, pick, directions ----- */
+function drawRoutes(){
+  layers.forEach(l => map.removeLayer(l)); layers = [];
+  const order = routes.map((_, i) => i).filter(i => i !== sel).concat(sel); // selected on top
+  order.forEach(i => {
+    const on = i === sel;
+    const pl = L.polyline(routes[i].geometry.coordinates.map(c => [c[1], c[0]]), {
+      color: on ? "#1fb5aa" : "#7f98a0", weight: on ? 7 : 5, opacity: on ? .95 : .8
+    }).addTo(map);
+    pl.on("click", () => pick(i));
+    layers.push(pl);
+  });
+  const fastest = routes.reduce((b, r, i) => r.duration < routes[b].duration ? i : b, 0);
+  $("routes").innerHTML = routes.map((r, i) => {
+    const via = r.legs[0].summary;
+    return `<button type="button" data-i="${i}" class="${i === sel ? "on" : ""}"><b>${via ? "via " + via : "Route " + (i + 1)}</b>${km(r.distance)} · ${fmtTime(r.duration)}${i === fastest ? " · fastest" : ""}</button>`;
+  }).join("");
+  showDirections();
+}
+function showDirections(){
+  const r = routes[sel], steps = r.legs[0].steps;
+  $("road").textContent = km(r.distance);
+  $("eta").textContent = fmtTime(r.duration);
+  const nx = steps[1] || steps[0];
+  $("arrow").textContent = arrowFor(nx);
+  $("nextTxt").textContent = words(nx);
+  $("nextDist").textContent = steps.length > 1 ? "in " + dist(steps[0].distance) : "";
+  $("steps").innerHTML = steps.slice(1).map((s, i) => `<li><b>${words(s)}</b> (${dist(steps[i].distance)})</li>`).join("");
+}
+function pick(i){ sel = i; selSummary = routes[i].legs[0].summary; drawRoutes(); }
+$("routes").addEventListener("click", e => { const b = e.target.closest("button"); if (b) pick(+b.dataset.i); });
 
 async function fetchRoute(force){
   const t = Date.now();
@@ -237,46 +280,61 @@ async function fetchRoute(force){
   if (busy || (!force && (t - lastAt < 12000 || moved < 40))) return;
   busy = true; lastAt = t; lastFrom = from.slice();
   try {
-    const url = `https://router.project-osrm.org/route/v1/driving/${from[1]},${from[0]};${DEST[1]},${DEST[0]}?overview=full&geometries=geojson&steps=true`;
+    const url = `https://router.project-osrm.org/route/v1/driving/${from[1]},${from[0]};${DEST[1]},${DEST[0]}?overview=full&geometries=geojson&steps=true&alternatives=true`;
     const j = await (await fetch(url)).json();
     if (j.code !== "Ok") throw 0;
-    const r = j.routes[0], steps = r.legs[0].steps;
-    routeLine.setLatLngs(r.geometry.coordinates.map(c => [c[1], c[0]]));
-    $("road").textContent = km(r.distance);
-    $("eta").textContent = fmtTime(r.duration);
-    const nx = steps[1] || steps[0];
-    $("arrow").textContent = arrowFor(nx);
-    $("nextTxt").textContent = words(nx);
-    $("nextDist").textContent = steps.length > 1 ? "in " + dist(steps[0].distance) : "";
-    $("steps").innerHTML = steps.slice(1).map((s, i) => `<li><b>${words(s)}</b> (${dist(steps[i].distance)})</li>`).join("");
-    if (!fitted){ map.fitBounds(routeLine.getBounds(), {padding:[30,30]}); fitted = true; }
+    routes = j.routes;
+    const k = routes.findIndex(r => r.legs[0].summary === selSummary); // keep the route you picked
+    sel = k >= 0 ? k : 0;
+    selSummary = routes[sel].legs[0].summary;
+    drawRoutes();
+    if (!fitted){ map.fitBounds(L.featureGroup(layers).getBounds(), {padding:[30,30]}); fitted = true; }
   } catch(e){
-    $("road").textContent = "n/a"; $("eta").textContent = "n/a";
-    $("nextTxt").textContent = "Directions unavailable. Retrying…"; $("nextDist").textContent = "";
-    if (!fitted){ map.fitBounds(L.latLngBounds([from, DEST]), {padding:[40,40]}); fitted = true; }
+    if (!routes.length){
+      $("road").textContent = "n/a"; $("eta").textContent = "n/a";
+      $("nextTxt").textContent = "Directions unavailable. Retrying…"; $("nextDist").textContent = "";
+      if (!fitted){ map.fitBounds(L.latLngBounds([from, DEST]), {padding:[40,40]}); fitted = true; }
+    }
   }
   busy = false;
 }
 
-function setFrom(pt){ from = pt; progress(); fetchRoute(false); }
-
-function startLive(){
-  if (!navigator.geolocation){ $("status").textContent = "Location not supported. Using Bulaon as start."; return stopLive(true); }
-  $("status").textContent = "Finding your live location…";
+/* ----- device location ----- */
+function onFix(p){
+  const first = !live;
+  live = true;
+  from = [p.coords.latitude, p.coords.longitude];
+  accCircle.setLatLng(from).setRadius(p.coords.accuracy);
+  fromMarker.setTooltipContent("You");
+  setStatus("Live location on (±" + Math.round(p.coords.accuracy) + " m)");
   $("toggle").textContent = "Use Bulaon as start";
-  watchId = navigator.geolocation.watchPosition(
-    p => { $("status").textContent = "Live location on (±" + Math.round(p.coords.accuracy) + " m)"; setFrom([p.coords.latitude, p.coords.longitude]); },
-    () => { $("status").textContent = "Location blocked. Using Bulaon as start."; stopLive(true); },
-    {enableHighAccuracy:true, maximumAge:3000, timeout:20000}
-  );
+  if (first){ fitted = false; lastFrom = null; maxSeen = Math.max(BASE, map.distance(from, DEST)); }
+  progress(); fetchRoute(first);
 }
-function stopLive(silent){
+function onErr(e){
+  if (e.code === 1){
+    stopLive("Location is blocked for this site. Allow it in your browser's site settings (and phone location settings), then tap Retry.");
+    $("toggle").textContent = "Retry location";
+  } else if (e.code === 2) setStatus("No GPS signal yet. Still trying…");
+  else setStatus("Location is slow. Still trying…");
+}
+function startLive(){
+  if (!navigator.geolocation || !window.isSecureContext){ setStatus("Live location needs https and a browser that supports it. Showing Bulaon as start."); return; }
+  if (/FBAN|FBAV|Messenger|Instagram|Line\//i.test(navigator.userAgent)) setStatus("Tip: open this link in Chrome or Safari. In-app browsers often block location.");
+  else setStatus("Finding your location…");
+  navigator.geolocation.getCurrentPosition(onFix, () => {}, {enableHighAccuracy:false, maximumAge:60000, timeout:10000}); // fast first fix
+  watchId = navigator.geolocation.watchPosition(onFix, onErr, {enableHighAccuracy:true, maximumAge:3000, timeout:30000});
+}
+function stopLive(msg){
   if (watchId !== null){ navigator.geolocation.clearWatch(watchId); watchId = null; }
-  if (!silent) $("status").textContent = "Start point: Bulaon";
+  live = false; from = HOME; fitted = false; lastFrom = null;
+  accCircle.setRadius(0);
+  fromMarker.setTooltipContent("Bulaon (preview)");
+  setStatus(msg || "Start point: Bulaon");
   $("toggle").textContent = "Use my live location";
-  fitted = false; from = HOME; progress(); fetchRoute(true);
+  progress(); fetchRoute(true);
 }
-$("toggle").onclick = () => watchId !== null || $("toggle").textContent.includes("Bulaon") && watchId !== null ? stopLive() : startLive();
+$("toggle").onclick = () => watchId !== null ? stopLive() : startLive();
 $("follow").onclick = () => { follow = !follow; $("follow").textContent = "Follow me: " + (follow ? "on" : "off"); $("follow").classList.toggle("on", follow); };
 map.on("dragstart", () => { if (follow){ follow = false; $("follow").textContent = "Follow me: off"; $("follow").classList.remove("on"); } });
 
